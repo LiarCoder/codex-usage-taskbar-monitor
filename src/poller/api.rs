@@ -78,7 +78,7 @@ fn poll_codex() -> Result<UsageData, PollError> {
     }
 }
 
-fn build_agent() -> Result<&'static ureq::Agent, PollError> {
+pub(super) fn build_agent() -> Result<&'static ureq::Agent, PollError> {
     if let Some(agent) = HTTP_AGENT.get() {
         return Ok(agent);
     }
