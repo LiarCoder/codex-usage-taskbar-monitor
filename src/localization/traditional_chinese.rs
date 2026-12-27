@@ -1,5 +1,11 @@
 use super::Strings;
 
+pub(super) const MODEL_DISPLAY: &str = "模型顯示";
+pub(super) const GEMINI_AUTH_ERROR: (&str, &str) = (
+    "Google Gemini 身分驗證錯誤",
+    "請在 Antigravity 中重新登入，然後重新整理小工具。",
+);
+
 pub(super) const UPDATE_VIA_WINGET_LABEL: &str = "透過 WinGet 更新";
 
 pub(super) const STRINGS: Strings = Strings {

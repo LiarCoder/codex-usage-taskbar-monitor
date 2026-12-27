@@ -27,6 +27,8 @@ pub(crate) const IDM_VERSION_ACTION: u16 = 31;
 pub(crate) const IDM_COMPACT_MODE: u16 = 32;
 pub(crate) const IDM_SHOW_5HOUR_WINDOW: u16 = 33;
 pub(crate) const IDM_SHOW_7DAY_WINDOW: u16 = 34;
+pub(crate) const IDM_SHOW_CODEX: u16 = 35;
+pub(crate) const IDM_SHOW_GEMINI: u16 = 36;
 pub(crate) const IDM_LANG_SYSTEM: u16 = 40;
 pub(crate) const IDM_LANG_ENGLISH: u16 = 41;
 pub(crate) const IDM_LANG_DUTCH: u16 = 42;
@@ -178,6 +180,31 @@ pub(super) fn show_context_menu(hwnd: HWND) {
         }
 
         let freq_label = native::wide_str(strings.update_frequency);
+
+        let (show_codex, show_gemini) = {
+            let state = lock_state();
+            state
+                .as_ref()
+                .map(|s| (s.show_codex, s.show_gemini))
+                .unwrap_or((true, false))
+        };
+        let model_menu = CreatePopupMenu().unwrap();
+        for (id, name, checked, other_checked) in [
+            (IDM_SHOW_CODEX, "ChatGPT", show_codex, show_gemini),
+            (IDM_SHOW_GEMINI, "Google Gemini", show_gemini, show_codex),
+        ] {
+            let mut flags = if checked {
+                MF_CHECKED
+            } else {
+                MENU_ITEM_FLAGS(0)
+            };
+            if checked && !other_checked {
+                flags |= MF_GRAYED;
+            }
+            let label = native::wide_str(name);
+            let _ = AppendMenuW(model_menu, flags, id as usize, PCWSTR(label.as_ptr()));
+        }
+        let model_label = native::wide_str(localization::model_display(language));
 
         // Usage display submenu
         let usage_display_menu = CreatePopupMenu().unwrap();
@@ -338,6 +365,13 @@ pub(super) fn show_context_menu(hwnd: HWND) {
             MF_POPUP,
             freq_menu.0 as usize,
             PCWSTR::from_raw(freq_label.as_ptr()),
+        );
+
+        let _ = AppendMenuW(
+            settings_menu,
+            MF_POPUP,
+            model_menu.0 as usize,
+            PCWSTR::from_raw(model_label.as_ptr()),
         );
 
         let _ = AppendMenuW(

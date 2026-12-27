@@ -7,11 +7,12 @@
 
 ![Used-usage display in the Windows taskbar](docs/images/percentage-bar-in-used-display.png)
 
-A lightweight Windows usage monitor for the Codex CLI. It keeps current usage and reset countdowns visible directly in the taskbar.
+A lightweight Windows usage monitor for the Codex CLI and Google Gemini. It keeps current usage and reset countdowns visible directly in the taskbar.
 
 ## Highlights
 
 - Shows the Codex 5-hour and 7-day usage windows in the taskbar; the deprecated 5-hour window might no longer be returned by Codex
+- Select ChatGPT (Codex) and Google Gemini (Antigravity) under **Settings > Model Display**; enabling both shows them side by side, with only ChatGPT enabled by default
 - Supports Used and Remaining display modes, plus a space-saving Compact Mode
 - Supports drag positioning, moving between taskbars, tray-based visibility, system themes, and DPI scaling
 - Includes settings for refresh frequency, startup, language, usage windows, and application updates
@@ -20,7 +21,8 @@ A lightweight Windows usage monitor for the Codex CLI. It keeps current usage an
 ## Requirements
 
 - Windows 10 or Windows 11
-- Codex CLI installed and signed in
+- For ChatGPT usage: Codex CLI installed and signed in
+- For Google Gemini usage: Antigravity installed and signed in; no additional CLI installation is required
 
 ## Quick start
 

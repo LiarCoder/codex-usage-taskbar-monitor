@@ -90,7 +90,7 @@ pub(super) fn run() {
 
         // Create as layered popup (will be reparented into taskbar)
         let title = native::wide_str(language.strings().window_title);
-        let initial_model_count = 1; // codex-only
+        let initial_model_count = i32::from(settings.show_codex) + i32::from(settings.show_gemini);
         let hwnd = CreateWindowExW(
             WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE,
             PCWSTR::from_raw(class_name.as_ptr()),
@@ -141,20 +141,12 @@ pub(super) fn run() {
                 language_override,
                 language,
                 install_channel,
-                session_percent: 0.0,
-                session_text: "--".to_string(),
-                session_available: false,
-                weekly_percent: 0.0,
-                weekly_text: "--".to_string(),
-                weekly_available: false,
+                show_codex: settings.show_codex,
+                show_gemini: settings.show_gemini,
+                codex: ProviderState::default(),
+                gemini: ProviderState::default(),
                 usage_display: settings.usage_display,
-                data: None,
                 poll_interval_ms: settings.poll_interval_ms,
-                retry_count: 0,
-                force_notify_auth_error: false,
-                auth_error_paused_polling: false,
-                auth_watch_snapshot: String::new(),
-                last_poll_ok: false,
                 update_status: UpdateStatus::Idle,
                 last_update_check_unix: settings.last_update_check_unix,
                 taskbar_index: settings.taskbar_index,

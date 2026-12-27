@@ -43,6 +43,10 @@ pub(crate) struct SettingsFile {
     pub(crate) compact_mode: bool,
     #[serde(default)]
     pub(crate) usage_display: UsageDisplayMode,
+    #[serde(default = "default_widget_visible")]
+    pub(crate) show_codex: bool,
+    #[serde(default)]
+    pub(crate) show_gemini: bool,
     #[serde(default = "default_show_usage_window")]
     pub(crate) show_5hour_window: bool,
     #[serde(default = "default_show_usage_window")]
@@ -64,6 +68,8 @@ impl Default for SettingsFile {
             widget_visible: true,
             compact_mode: false,
             usage_display: UsageDisplayMode::Used,
+            show_codex: true,
+            show_gemini: false,
             show_5hour_window: true,
             show_7day_window: true,
             codex_radar_enabled: false,
@@ -77,7 +83,11 @@ pub(crate) fn load_settings() -> SettingsFile {
         Ok(c) => c,
         Err(_) => return SettingsFile::default(),
     };
-    serde_json::from_str(&content).unwrap_or_default()
+    let mut settings: SettingsFile = serde_json::from_str(&content).unwrap_or_default();
+    if !settings.show_codex && !settings.show_gemini {
+        settings.show_codex = true;
+    }
+    settings
 }
 
 pub(crate) fn save_settings(settings: &SettingsFile) {

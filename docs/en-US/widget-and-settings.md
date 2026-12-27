@@ -18,15 +18,18 @@ The position, target taskbar, and visibility state are saved in settings. Use **
 
 | Setting | Behavior |
 | --- | --- |
-| Refresh | Reads Codex usage immediately |
+| Refresh | Reads usage for every selected service immediately |
 | Update Frequency | Chooses 1 minute, 5 minutes, 15 minutes, or 1 hour; the default is 15 minutes |
-| Usage Display | Switches between Used and Remaining |
+| Model Display | Selects ChatGPT, Google Gemini, or both; at least one remains enabled, with only ChatGPT selected by default |
+| Usage Display | Switches all selected services between Used and Remaining |
 | Usage windows | Controls the 5-hour and 7-day windows |
 | Compact Mode | Hides the segmented percentage bar and reduces Widget width |
 | Start with Windows | Adds or removes the current-user Windows startup entry |
 | Language | Follows the system language or uses a selected built-in language |
 | GitHub | Opens the project's GitHub repository |
 | Show Widget | Toggles the taskbar Widget without exiting the application |
+
+Manual refresh immediately shows `...` for the selected services, with each service restoring its usage when its request finishes. Clicking again during a request queues one additional refresh; repeated clicks share that pending refresh.
 
 The application follows the Windows light or dark theme and DPI. It repositions and rerenders after display, DPI, system-theme, or Explorer state changes.
 

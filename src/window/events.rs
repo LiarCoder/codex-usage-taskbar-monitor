@@ -65,58 +65,15 @@ unsafe fn handle_timer(hwnd: HWND, wparam: WPARAM) -> LRESULT {
     let timer_id = wparam.0;
     match timer_id {
         TIMER_POLL => {
-            let watch = {
-                let state = lock_state();
-                state
-                    .as_ref()
-                    .map(|s| (s.auth_error_paused_polling, s.auth_watch_snapshot.clone()))
-            };
-            match watch {
-                Some((true, previous_snapshot)) => {
-                    let current_snapshot = poller::credential_watch_snapshot();
-                    if current_snapshot != previous_snapshot {
-                        let mut state = lock_state();
-                        if let Some(s) = state.as_mut() {
-                            if s.auth_error_paused_polling {
-                                s.auth_watch_snapshot = current_snapshot;
-                            }
-                        }
-                        drop(state);
-                        let sh = SendHwnd::from_hwnd(hwnd);
-                        std::thread::spawn(move || {
-                            do_poll(sh);
-                        });
-                    }
-                }
-                Some((false, _)) => {
-                    let sh = SendHwnd::from_hwnd(hwnd);
-                    std::thread::spawn(move || {
-                        do_poll(sh);
-                    });
-                }
-                None => {}
-            }
+            do_poll(SendHwnd::from_hwnd(hwnd));
+            schedule_poll_timer(hwnd);
         }
         TIMER_COUNTDOWN => {
             update_display();
             render_layered();
             schedule_countdown_timer();
         }
-        TIMER_RESET_POLL => {
-            let should_poll = {
-                let state = lock_state();
-                state
-                    .as_ref()
-                    .map(|s| !s.auth_error_paused_polling)
-                    .unwrap_or(false)
-            };
-            if should_poll {
-                let sh = SendHwnd::from_hwnd(hwnd);
-                std::thread::spawn(move || {
-                    do_poll(sh);
-                });
-            }
-        }
+        TIMER_RESET_POLL => poll_past_resets(SendHwnd::from_hwnd(hwnd)),
         TIMER_UPDATE_CHECK => {
             begin_update_check(hwnd, false);
         }
@@ -153,6 +110,7 @@ unsafe fn handle_usage_updated(hwnd: HWND) -> LRESULT {
     check_language_change();
     render_layered();
     schedule_countdown_timer();
+    schedule_poll_timer(hwnd);
     suppress_tray_reposition_for(Duration::from_millis(
         TRAY_ICON_UPDATE_REPOSITION_SUPPRESS_MS,
     ));
@@ -397,19 +355,44 @@ unsafe fn handle_command(hwnd: HWND, wparam: WPARAM) -> LRESULT {
     let id = wparam.0 as u16;
     match id {
         1 => {
+            request_usage_refresh();
+            render_layered();
+            sync_tray_icons(hwnd);
+            do_poll(SendHwnd::from_hwnd(hwnd));
+            schedule_poll_timer(hwnd);
+        }
+        IDM_SHOW_CODEX | IDM_SHOW_GEMINI => {
             {
                 let mut state = lock_state();
-                if let Some(s) = state.as_mut() {
-                    s.session_text = "...".to_string();
-                    s.weekly_text = "...".to_string();
-                    s.force_notify_auth_error = true;
+                let Some(s) = state.as_mut() else {
+                    return LRESULT(0);
+                };
+                let provider = if id == IDM_SHOW_CODEX {
+                    Provider::Codex
+                } else {
+                    Provider::Gemini
+                };
+                if s.provider_enabled(provider) && s.selected_providers().count() == 1 {
+                    return LRESULT(0);
                 }
+                match provider {
+                    Provider::Codex => s.show_codex = !s.show_codex,
+                    Provider::Gemini => s.show_gemini = !s.show_gemini,
+                }
+                if s.provider_enabled(provider) {
+                    let usage = s.provider_mut(provider);
+                    usage.next_poll_at = None;
+                    usage.auth_watch_snapshot = None;
+                }
+                refresh_usage_texts(s);
             }
+            save_state_settings();
+            position_at_taskbar();
             render_layered();
-            let sh = SendHwnd::from_hwnd(hwnd);
-            std::thread::spawn(move || {
-                do_poll(sh);
-            });
+            sync_tray_icons(hwnd);
+            schedule_countdown_timer();
+            do_poll(SendHwnd::from_hwnd(hwnd));
+            schedule_poll_timer(hwnd);
         }
         IDM_VERSION_ACTION => {
             let (install_channel, release) = {
@@ -517,6 +500,10 @@ unsafe fn handle_command(hwnd: HWND, wparam: WPARAM) -> LRESULT {
                 let mut state = lock_state();
                 if let Some(s) = state.as_mut() {
                     s.poll_interval_ms = new_interval;
+                    for provider in Provider::ALL {
+                        s.provider_mut(provider).next_poll_at =
+                            Some(Instant::now() + Duration::from_millis(new_interval as u64));
+                    }
                 }
             }
             save_state_settings();

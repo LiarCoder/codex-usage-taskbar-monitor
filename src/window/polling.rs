@@ -3,169 +3,237 @@
 use super::*;
 
 pub(super) fn do_poll(send_hwnd: SendHwnd) {
-    let hwnd = send_hwnd.to_hwnd();
-
-    match poller::poll() {
-        Ok(data) => {
+    for provider in Provider::ALL {
+        let previous_snapshot = {
             let mut state = lock_state();
-            if let Some(s) = state.as_mut() {
-                s.session_available = data.session.is_some();
-                s.weekly_available = data.weekly.is_some();
-                if let Some(session) = data.session.as_ref() {
-                    s.session_percent = session.percentage;
-                }
-                if let Some(weekly) = data.weekly.as_ref() {
-                    s.weekly_percent = weekly.percentage;
-                }
-                // Stop fast-poll if reset data is now fresh
-                if !poller::is_past_reset(&data) {
-                    unsafe {
-                        let _ = KillTimer(hwnd, TIMER_RESET_POLL);
-                    }
-                }
-
-                s.data = Some(data);
-                s.last_poll_ok = true;
-                refresh_usage_texts(s);
-
-                // Recovered from errors — restore normal poll interval
-                if s.retry_count > 0 {
-                    s.retry_count = 0;
-                    let interval = s.poll_interval_ms;
-                    unsafe {
-                        SetTimer(hwnd, TIMER_POLL, interval, None);
-                    }
-                }
-                s.force_notify_auth_error = false;
-                s.auth_error_paused_polling = false;
-                s.auth_watch_snapshot.clear();
+            let Some(s) = state.as_mut() else { return };
+            if !s.provider_enabled(provider) {
+                continue;
             }
-
+            let usage = s.provider_mut(provider);
+            if usage.in_flight || usage.next_poll_at.is_some_and(|due| due > Instant::now()) {
+                continue;
+            }
+            usage.in_flight = true;
+            if std::mem::take(&mut usage.refresh_requested) {
+                None
+            } else {
+                usage.auth_watch_snapshot.clone()
+            }
+        };
+        std::thread::spawn(move || {
+            let snapshot = poller::provider_credential_snapshot(provider);
+            if previous_snapshot.as_ref() == Some(&snapshot) {
+                let mut state = lock_state();
+                if let Some(s) = state.as_mut() {
+                    let interval = s.poll_interval_ms;
+                    let usage = s.provider_mut(provider);
+                    usage.in_flight = false;
+                    usage.next_poll_at = if usage.refresh_requested {
+                        None
+                    } else {
+                        Some(Instant::now() + Duration::from_millis(interval as u64))
+                    };
+                }
+            } else {
+                complete_poll(
+                    send_hwnd,
+                    provider,
+                    poller::poll_provider(provider),
+                    snapshot,
+                );
+            }
             unsafe {
-                let _ = PostMessageW(hwnd, WM_APP_USAGE_UPDATED, WPARAM(0), LPARAM(0));
+                let _ = PostMessageW(
+                    send_hwnd.to_hwnd(),
+                    WM_APP_USAGE_UPDATED,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
+            }
+        });
+    }
+}
+
+fn complete_poll(
+    send_hwnd: SendHwnd,
+    provider: Provider,
+    result: Result<crate::core::models::UsageData, poller::PollError>,
+    attempt_snapshot: String,
+) {
+    // A new login during the request must not be marked as the failed credential
+    let snapshot = match &result {
+        Err(error) if *error != poller::PollError::RequestFailed => Some(attempt_snapshot),
+        _ => None,
+    };
+    let mut state = lock_state();
+    let Some(s) = state.as_mut() else { return };
+    let strings = s.language.strings();
+    let language = s.language;
+    let enabled = s.provider_enabled(provider);
+    let interval = s.poll_interval_ms;
+    let usage = s.provider_mut(provider);
+    usage.in_flight = false;
+    usage.refreshing = usage.refresh_requested;
+    let mut notify = false;
+    let delay = match result {
+        Ok(data) => {
+            diagnose::log(format!(
+                "{provider:?} usage succeeded: session={:?} weekly={:?}",
+                data.session.as_ref().map(|v| v.percentage),
+                data.weekly.as_ref().map(|v| v.percentage)
+            ));
+            usage.data = Some(data);
+            usage.error = None;
+            usage.retry_count = 0;
+            usage.auth_watch_snapshot = None;
+            interval
+        }
+        Err(error) => {
+            diagnose::log(format!("{provider:?} usage failed: {error:?}"));
+            notify = snapshot.is_some()
+                && (usage.auth_watch_snapshot.is_none() || usage.force_notify_auth_error);
+            usage.error = Some(error);
+            usage.auth_watch_snapshot = snapshot;
+            usage.retry_count = usage.retry_count.saturating_add(1);
+            if usage.auth_watch_snapshot.is_some() {
+                interval
+            } else {
+                RETRY_BASE_MS
+                    .saturating_mul(1u32.checked_shl(usage.retry_count - 1).unwrap_or(u32::MAX))
+                    .min(interval)
             }
         }
-        Err(e) => {
-            let auth_watch = match e {
-                poller::PollError::RequestFailed => None,
-                _ => Some(poller::credential_watch_snapshot()),
-            };
-            // Distinguish auth-required errors from transient errors.
-            let notify_auth_error = {
-                let mut state = lock_state();
-                let mut should_notify = false;
-                if let Some(s) = state.as_mut() {
-                    s.last_poll_ok = false;
-                    match auth_watch {
-                        Some(watch_snapshot) => {
-                            // Only show the balloon on the first failure so it
-                            // doesn't spam.
-                            if s.retry_count == 0 || s.force_notify_auth_error {
-                                should_notify = true;
-                            }
-                            s.force_notify_auth_error = false;
-                            s.auth_error_paused_polling = true;
-                            s.auth_watch_snapshot = watch_snapshot;
-                            s.session_text = "!".to_string();
-                            s.weekly_text = "!".to_string();
-                            s.retry_count = s.retry_count.saturating_add(1);
-                            unsafe {
-                                let _ = KillTimer(hwnd, TIMER_POLL);
-                                let _ = KillTimer(hwnd, TIMER_RESET_POLL);
-                                let _ = KillTimer(hwnd, TIMER_COUNTDOWN);
-                                SetTimer(hwnd, TIMER_POLL, s.poll_interval_ms, None);
-                            }
-                        }
-                        None => {
-                            // Transient network errors: exponential backoff.
-                            s.force_notify_auth_error = false;
-                            s.auth_error_paused_polling = false;
-                            s.auth_watch_snapshot.clear();
-                            s.session_text = "...".to_string();
-                            s.weekly_text = "...".to_string();
-                            s.retry_count = s.retry_count.saturating_add(1);
-                            let backoff = RETRY_BASE_MS.saturating_mul(
-                                1u32.checked_shl(s.retry_count - 1).unwrap_or(u32::MAX),
-                            );
-                            let retry_ms = backoff.min(s.poll_interval_ms);
-                            unsafe {
-                                let _ = KillTimer(hwnd, TIMER_RESET_POLL);
-                                SetTimer(hwnd, TIMER_POLL, retry_ms, None);
-                            }
-                        }
-                    }
-                }
-                should_notify
-            };
+    };
+    usage.force_notify_auth_error = usage.refresh_requested;
+    usage.next_poll_at = if usage.refresh_requested {
+        None
+    } else {
+        Some(Instant::now() + Duration::from_millis(delay as u64))
+    };
+    refresh_usage_texts(s);
+    drop(state);
+    if notify && enabled {
+        let (title, body) = match provider {
+            Provider::Codex => (
+                strings.codex_token_expired_title,
+                strings.codex_token_expired_body,
+            ),
+            Provider::Gemini => localization::gemini_auth_error(language),
+        };
+        tray::notify_balloon(send_hwnd.to_hwnd(), title, body);
+    }
+}
 
-            if notify_auth_error {
-                let balloon = {
-                    let state = lock_state();
-                    state.as_ref().map(|s| {
-                        (
-                            s.language.strings(),
-                            s.language.strings().codex_token_expired_title,
-                            s.language.strings().codex_token_expired_body,
-                        )
-                    })
-                };
-                if let Some((_strings, title, body)) = balloon {
-                    tray::notify_balloon(hwnd, title, body);
-                }
+pub(super) fn schedule_poll_timer(hwnd: HWND) {
+    let state = lock_state();
+    let Some(s) = state.as_ref() else { return };
+    let delay = s
+        .selected_providers()
+        .filter_map(|provider| {
+            let usage = s.provider(provider);
+            if usage.in_flight {
+                None
+            } else {
+                Some(
+                    usage
+                        .next_poll_at
+                        .map(|due| due.saturating_duration_since(Instant::now()))
+                        .unwrap_or(Duration::ZERO),
+                )
             }
-
-            unsafe {
-                let _ = PostMessageW(hwnd, WM_APP_USAGE_UPDATED, WPARAM(0), LPARAM(0));
+        })
+        .min();
+    unsafe {
+        match delay {
+            Some(delay) => {
+                SetTimer(
+                    hwnd,
+                    TIMER_POLL,
+                    delay.as_millis().clamp(1000, u32::MAX as u128) as u32,
+                    None,
+                );
+            }
+            None => {
+                let _ = KillTimer(hwnd, TIMER_POLL);
             }
         }
     }
 }
 
+pub(super) fn request_usage_refresh() {
+    let mut state = lock_state();
+    let Some(s) = state.as_mut() else { return };
+    for provider in Provider::ALL {
+        if !s.provider_enabled(provider) {
+            continue;
+        }
+        let usage = s.provider_mut(provider);
+        usage.refresh_requested = true;
+        usage.refreshing = true;
+        usage.next_poll_at = None;
+        usage.auth_watch_snapshot = None;
+        usage.force_notify_auth_error = true;
+    }
+    refresh_usage_texts(s);
+}
+
+pub(super) fn poll_past_resets(send_hwnd: SendHwnd) {
+    {
+        let mut state = lock_state();
+        let Some(s) = state.as_mut() else { return };
+        for provider in Provider::ALL {
+            if !s.provider_enabled(provider) {
+                continue;
+            }
+            let usage = s.provider_mut(provider);
+            if usage.error.is_none() && usage.data.as_ref().is_some_and(poller::is_past_reset) {
+                usage.next_poll_at = None;
+            }
+        }
+    }
+    do_poll(send_hwnd);
+}
+
 pub(super) fn schedule_countdown_timer() {
     let state = lock_state();
-    let s = match state.as_ref() {
-        Some(s) => s,
-        None => return,
-    };
-
+    let Some(s) = state.as_ref() else { return };
     let hwnd = s.hwnd.to_hwnd();
-    if !s.last_poll_ok {
-        unsafe {
+    let data: Vec<_> = s
+        .selected_providers()
+        .filter_map(|provider| {
+            let usage = s.provider(provider);
+            usage
+                .error
+                .is_none()
+                .then_some(usage.data.as_ref())
+                .flatten()
+        })
+        .collect();
+    unsafe {
+        if data.is_empty() {
             let _ = KillTimer(hwnd, TIMER_COUNTDOWN);
             let _ = KillTimer(hwnd, TIMER_RESET_POLL);
+            return;
         }
-        return;
-    }
-
-    let data = match &s.data {
-        Some(d) => d,
-        None => return,
-    };
-
-    // If a reset time has passed, poll every 5s to pick up fresh data
-    if poller::is_past_reset(data) {
-        unsafe {
+        if data.iter().any(|data| poller::is_past_reset(data)) {
             SetTimer(hwnd, TIMER_RESET_POLL, 5_000, None);
+        } else {
+            let _ = KillTimer(hwnd, TIMER_RESET_POLL);
         }
-    }
-
-    let delays = [
-        data.session
-            .as_ref()
-            .and_then(|section| poller::time_until_display_change(section.resets_at)),
-        data.weekly
-            .as_ref()
-            .and_then(|section| poller::time_until_display_change(section.resets_at)),
-    ];
-    let min_delay = delays.into_iter().flatten().min();
-
-    let ms = min_delay
-        .unwrap_or(Duration::from_secs(60))
-        .as_millis()
-        .max(1000) as u32;
-
-    unsafe {
-        SetTimer(hwnd, TIMER_COUNTDOWN, ms, None);
+        let delay = data
+            .iter()
+            .flat_map(|data| [data.session.as_ref(), data.weekly.as_ref()])
+            .flatten()
+            .filter_map(|section| poller::time_until_display_change(section.resets_at))
+            .min()
+            .unwrap_or(Duration::from_secs(60));
+        SetTimer(
+            hwnd,
+            TIMER_COUNTDOWN,
+            delay.as_millis().clamp(1000, u32::MAX as u128) as u32,
+            None,
+        );
     }
 }
 
@@ -209,11 +277,6 @@ pub(super) fn update_display() {
         None => return,
     };
 
-    // Don't overwrite error text with stale cached data
-    if !s.last_poll_ok {
-        return;
-    }
-
     refresh_usage_texts(s);
 }
 
@@ -241,23 +304,38 @@ pub(super) fn tray_reposition_is_suppressed() -> bool {
 }
 
 pub(super) fn refresh_usage_texts(state: &mut AppState) {
-    if !state.last_poll_ok {
-        return;
-    }
-
     let strings = state.language.strings();
-    let Some(data) = state.data.as_ref() else {
-        return;
-    };
-
-    // Codex is the only supported provider, so the `data` value itself
-    // is the Codex payload. The legacy `primary_code` / `secondary` slots
-    // are no longer populated by the poller and have nothing to render.
-    if let Some(session) = data.session.as_ref() {
-        state.session_text = poller::format_line(session, strings, state.usage_display);
-    }
-    if let Some(weekly) = data.weekly.as_ref() {
-        state.weekly_text = poller::format_line(weekly, strings, state.usage_display);
+    let mode = state.usage_display;
+    for provider in Provider::ALL {
+        let usage = state.provider_mut(provider);
+        if usage.refreshing {
+            usage.session_text = "...".to_string();
+            usage.weekly_text = "...".to_string();
+            continue;
+        }
+        let placeholder = match usage.error {
+            Some(poller::PollError::RequestFailed) => "...",
+            Some(_) => "!",
+            None => "--",
+        };
+        for (text, section) in [
+            (
+                &mut usage.session_text,
+                usage.data.as_ref().and_then(|data| data.session.as_ref()),
+            ),
+            (
+                &mut usage.weekly_text,
+                usage.data.as_ref().and_then(|data| data.weekly.as_ref()),
+            ),
+        ] {
+            *text = if usage.error.is_none() {
+                section
+                    .map(|section| poller::format_line(section, strings, mode))
+                    .unwrap_or_else(|| placeholder.to_string())
+            } else {
+                placeholder.to_string()
+            };
+        }
     }
 }
 
