@@ -15,7 +15,11 @@ pub(super) fn do_poll(send_hwnd: SendHwnd) {
                 continue;
             }
             usage.in_flight = true;
-            usage.auth_watch_snapshot.clone()
+            if std::mem::take(&mut usage.refresh_requested) {
+                None
+            } else {
+                usage.auth_watch_snapshot.clone()
+            }
         };
         std::thread::spawn(move || {
             let snapshot = poller::provider_credential_snapshot(provider);
@@ -25,8 +29,11 @@ pub(super) fn do_poll(send_hwnd: SendHwnd) {
                     let interval = s.poll_interval_ms;
                     let usage = s.provider_mut(provider);
                     usage.in_flight = false;
-                    usage.next_poll_at =
-                        Some(Instant::now() + Duration::from_millis(interval as u64));
+                    usage.next_poll_at = if usage.refresh_requested {
+                        None
+                    } else {
+                        Some(Instant::now() + Duration::from_millis(interval as u64))
+                    };
                 }
             } else {
                 complete_poll(
@@ -67,6 +74,7 @@ fn complete_poll(
     let interval = s.poll_interval_ms;
     let usage = s.provider_mut(provider);
     usage.in_flight = false;
+    usage.refreshing = usage.refresh_requested;
     let mut notify = false;
     let delay = match result {
         Ok(data) => {
@@ -97,8 +105,12 @@ fn complete_poll(
             }
         }
     };
-    usage.force_notify_auth_error = false;
-    usage.next_poll_at = Some(Instant::now() + Duration::from_millis(delay as u64));
+    usage.force_notify_auth_error = usage.refresh_requested;
+    usage.next_poll_at = if usage.refresh_requested {
+        None
+    } else {
+        Some(Instant::now() + Duration::from_millis(delay as u64))
+    };
     refresh_usage_texts(s);
     drop(state);
     if notify && enabled {
@@ -157,10 +169,13 @@ pub(super) fn request_usage_refresh() {
             continue;
         }
         let usage = s.provider_mut(provider);
+        usage.refresh_requested = true;
+        usage.refreshing = true;
         usage.next_poll_at = None;
         usage.auth_watch_snapshot = None;
         usage.force_notify_auth_error = true;
     }
+    refresh_usage_texts(s);
 }
 
 pub(super) fn poll_past_resets(send_hwnd: SendHwnd) {
@@ -293,6 +308,11 @@ pub(super) fn refresh_usage_texts(state: &mut AppState) {
     let mode = state.usage_display;
     for provider in Provider::ALL {
         let usage = state.provider_mut(provider);
+        if usage.refreshing {
+            usage.session_text = "...".to_string();
+            usage.weekly_text = "...".to_string();
+            continue;
+        }
         let placeholder = match usage.error {
             Some(poller::PollError::RequestFailed) => "...",
             Some(_) => "!",

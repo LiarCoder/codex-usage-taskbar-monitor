@@ -161,6 +161,9 @@ pub(super) struct ProviderState {
     pub(super) force_notify_auth_error: bool,
     pub(super) auth_watch_snapshot: Option<String>,
     pub(super) in_flight: bool,
+    // Keep one pending manual refresh while a request is already running
+    pub(super) refresh_requested: bool,
+    pub(super) refreshing: bool,
     pub(super) next_poll_at: Option<Instant>,
 }
 

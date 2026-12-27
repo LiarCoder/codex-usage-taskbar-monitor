@@ -356,7 +356,10 @@ unsafe fn handle_command(hwnd: HWND, wparam: WPARAM) -> LRESULT {
     match id {
         1 => {
             request_usage_refresh();
+            render_layered();
+            sync_tray_icons(hwnd);
             do_poll(SendHwnd::from_hwnd(hwnd));
+            schedule_poll_timer(hwnd);
         }
         IDM_SHOW_CODEX | IDM_SHOW_GEMINI => {
             {
