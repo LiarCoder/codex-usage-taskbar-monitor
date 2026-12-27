@@ -18,6 +18,8 @@ pub(super) fn save_state_settings() {
             widget_visible: s.widget_visible,
             compact_mode: s.compact_mode,
             usage_display: s.usage_display,
+            show_codex: s.show_codex,
+            show_gemini: s.show_gemini,
             show_5hour_window: s.show_5hour_window,
             show_7day_window: s.show_7day_window,
             codex_radar_enabled: s.codex_radar_enabled,
@@ -28,62 +30,89 @@ pub(super) fn save_state_settings() {
 
 fn tray_icon_data_from_state() -> Option<tray::TrayIconData> {
     let state = lock_state();
-    match state.as_ref() {
-        Some(s) if s.last_poll_ok => {
-            let strings = s.language.strings();
-            let mut tooltip_windows = Vec::new();
-            if s.show_5hour_window && s.session_available {
-                let resets_at = s
-                    .data
-                    .as_ref()
-                    .and_then(|data| data.session.as_ref())
-                    .and_then(|section| section.resets_at);
-                tooltip_windows.push(format_usage_tooltip_line("5h", &s.session_text, resets_at));
-            }
-            if s.show_7day_window && s.weekly_available {
-                let resets_at = s
-                    .data
-                    .as_ref()
-                    .and_then(|data| data.weekly.as_ref())
-                    .and_then(|section| section.resets_at);
-                tooltip_windows.push(format_usage_tooltip_line("7d", &s.weekly_text, resets_at));
-            }
-
-            let (used_percent, display_percent) = match preferred_tray_window(
-                s.show_5hour_window,
-                s.session_available,
-                s.show_7day_window,
-                s.weekly_available,
-            ) {
-                Some(TrayUsageWindow::Session) => (
-                    Some(s.session_percent),
-                    Some(s.display_percentage(s.session_percent, true)),
-                ),
-                Some(TrayUsageWindow::Weekly) => (
-                    Some(s.weekly_percent),
-                    Some(s.display_percentage(s.weekly_percent, true)),
-                ),
-                None => (None, None),
-            };
-            let tooltip = format_tray_tooltip(
-                strings.codex_model,
-                strings.no_data,
-                tooltip_windows.as_slice(),
-            );
-
-            Some(tray::TrayIconData {
-                used_percent,
-                display_percent,
-                tooltip,
-            })
+    let s = state.as_ref()?;
+    let strings = s.language.strings();
+    let selected: Vec<_> = s.selected_providers().collect();
+    let primary = *selected.first()?;
+    let usage = s.provider(primary);
+    let data = usage
+        .error
+        .is_none()
+        .then_some(usage.data.as_ref())
+        .flatten();
+    let section = data.and_then(|data| {
+        match preferred_tray_window(
+            s.show_5hour_window,
+            data.session.is_some(),
+            s.show_7day_window,
+            data.weekly.is_some(),
+        ) {
+            Some(TrayUsageWindow::Session) => data.session.as_ref(),
+            Some(TrayUsageWindow::Weekly) => data.weekly.as_ref(),
+            None => None,
         }
-        Some(s) => Some(tray::TrayIconData {
-            used_percent: None,
-            display_percent: None,
-            tooltip: s.language.strings().window_title.to_string(),
-        }),
-        None => None,
-    }
+    });
+    let tooltip = selected
+        .iter()
+        .map(|provider| {
+            let usage = s.provider(*provider);
+            if let Some(error) = usage.error {
+                let message = if error == poller::PollError::RequestFailed {
+                    "..."
+                } else {
+                    "!"
+                };
+                return format!("{}: {message}", provider.name());
+            }
+            let mut windows = Vec::new();
+            if let Some(data) = usage.data.as_ref() {
+                for (shown, label, text, section) in [
+                    (
+                        s.show_5hour_window,
+                        "5h",
+                        &usage.session_text,
+                        data.session.as_ref(),
+                    ),
+                    (
+                        s.show_7day_window,
+                        "7d",
+                        &usage.weekly_text,
+                        data.weekly.as_ref(),
+                    ),
+                ] {
+                    if let Some(section) = section.filter(|_| shown) {
+                        windows.push(if selected.len() > 1 {
+                            format!("{label}: {text}")
+                        } else {
+                            format_usage_tooltip_line(label, text, section.resets_at)
+                        });
+                    }
+                }
+            }
+            if selected.len() > 1 {
+                let text = if windows.is_empty() {
+                    strings.no_data.to_string()
+                } else {
+                    windows.join(" | ")
+                };
+                format!("{}: {text}", provider.name())
+            } else {
+                let name = if *provider == Provider::Codex {
+                    strings.codex_model
+                } else {
+                    provider.name()
+                };
+                format_tray_tooltip(name, strings.no_data, &windows)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\r\n");
+    Some(tray::TrayIconData {
+        used_percent: section.map(|section| section.percentage),
+        display_percent: section
+            .map(|section| s.usage_display.display_percentage(section.percentage)),
+        tooltip,
+    })
 }
 
 fn format_tray_tooltip(codex_model: &str, no_data: &str, windows: &[String]) -> String {

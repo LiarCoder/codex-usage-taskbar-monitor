@@ -6,8 +6,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::HWINEVENTHOOK;
 
-use crate::core::models::{UsageData, UsageDisplayMode};
+use crate::core::models::{Provider, UsageData, UsageDisplayMode};
 use crate::localization::LanguageId;
+use crate::poller::PollError;
 use crate::radar::RadarCache;
 use crate::updater::{InstallChannel, ReleaseDescriptor};
 
@@ -39,24 +40,12 @@ pub(super) struct AppState {
     pub(super) language: LanguageId,
     pub(super) install_channel: InstallChannel,
 
-    /// Codex 5h-window usage.
-    pub(super) session_percent: f64,
-    pub(super) session_text: String,
-    pub(super) session_available: bool,
-    /// Codex 7d-window usage.
-    pub(super) weekly_percent: f64,
-    pub(super) weekly_text: String,
-    pub(super) weekly_available: bool,
-
+    pub(super) show_codex: bool,
+    pub(super) show_gemini: bool,
+    pub(super) codex: ProviderState,
+    pub(super) gemini: ProviderState,
     pub(super) usage_display: UsageDisplayMode,
-    pub(super) data: Option<UsageData>,
-
     pub(super) poll_interval_ms: u32,
-    pub(super) retry_count: u32,
-    pub(super) force_notify_auth_error: bool,
-    pub(super) auth_error_paused_polling: bool,
-    pub(super) auth_watch_snapshot: String,
-    pub(super) last_poll_ok: bool,
     pub(super) update_status: UpdateStatus,
     pub(super) last_update_check_unix: Option<u64>,
 
@@ -130,9 +119,49 @@ impl WidgetClickSequence {
 }
 
 impl AppState {
+    pub(super) fn provider(&self, provider: Provider) -> &ProviderState {
+        match provider {
+            Provider::Codex => &self.codex,
+            Provider::Gemini => &self.gemini,
+        }
+    }
+
+    pub(super) fn provider_mut(&mut self, provider: Provider) -> &mut ProviderState {
+        match provider {
+            Provider::Codex => &mut self.codex,
+            Provider::Gemini => &mut self.gemini,
+        }
+    }
+
+    pub(super) fn provider_enabled(&self, provider: Provider) -> bool {
+        match provider {
+            Provider::Codex => self.show_codex,
+            Provider::Gemini => self.show_gemini,
+        }
+    }
+
+    pub(super) fn selected_providers(&self) -> impl Iterator<Item = Provider> + '_ {
+        Provider::ALL
+            .into_iter()
+            .filter(|provider| self.provider_enabled(*provider))
+    }
+
     pub(super) fn display_percentage(&self, used_percentage: f64, available: bool) -> f64 {
         display_percentage_for_availability(self.usage_display, used_percentage, available)
     }
+}
+
+#[derive(Default)]
+pub(super) struct ProviderState {
+    pub(super) data: Option<UsageData>,
+    pub(super) error: Option<PollError>,
+    pub(super) session_text: String,
+    pub(super) weekly_text: String,
+    pub(super) retry_count: u32,
+    pub(super) force_notify_auth_error: bool,
+    pub(super) auth_watch_snapshot: Option<String>,
+    pub(super) in_flight: bool,
+    pub(super) next_poll_at: Option<Instant>,
 }
 
 pub(super) fn display_percentage_for_availability(

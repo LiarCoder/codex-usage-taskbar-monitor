@@ -45,7 +45,7 @@ pub(crate) const LABEL_WIDTH: i32 = 18;
 pub(crate) const LABEL_RIGHT_MARGIN: i32 = 10;
 pub(crate) const BAR_RIGHT_MARGIN: i32 = 4;
 pub(crate) const TEXT_WIDTH: i32 = 80;
-pub(crate) const MODEL_RIGHT_MARGIN: i32 = 3;
+pub(crate) const MODEL_RIGHT_MARGIN: i32 = 12;
 pub(crate) const RIGHT_MARGIN: i32 = 1;
 pub(crate) const WIDGET_HEIGHT: i32 = 46;
 pub(crate) const ROW_VERTICAL_MARGIN: i32 = 7;
@@ -66,19 +66,22 @@ pub(crate) fn row_bar_segment_count(_active_models: i32) -> i32 {
 
 pub(crate) fn total_widget_width_for(active_models: i32, compact_mode: bool) -> i32 {
     let bar_segments = row_bar_segment_count(active_models);
-    let model_width = model_usage_width(bar_segments, compact_mode);
+    let model_width = sc(provider_label_width(active_models))
+        + sc(LABEL_RIGHT_MARGIN)
+        + model_usage_width(bar_segments, compact_mode);
 
     sc(LEFT_DIVIDER_W)
         + sc(DIVIDER_RIGHT_MARGIN)
-        + sc(LABEL_WIDTH)
-        + sc(LABEL_RIGHT_MARGIN)
         + model_width * active_models
         + sc(MODEL_RIGHT_MARGIN) * (active_models - 1)
         + sc(RIGHT_MARGIN)
 }
 
 pub(crate) fn total_widget_width_for_state(state: &AppState) -> i32 {
-    total_widget_width_for(1 /* codex-only */, state.compact_mode)
+    total_widget_width_for(
+        state.selected_providers().count() as i32,
+        state.compact_mode,
+    )
 }
 
 pub(crate) fn total_widget_width() -> i32 {
@@ -86,15 +89,18 @@ pub(crate) fn total_widget_width() -> i32 {
         let state = super::lock_state();
         state
             .as_ref()
-            .map(|s| {
-                (
-                    1, // codex-only
-                    s.compact_mode,
-                )
-            })
+            .map(|s| (s.selected_providers().count() as i32, s.compact_mode))
             .unwrap_or((1, false))
     };
     total_widget_width_for(active_models, compact_mode)
+}
+
+pub(crate) fn provider_label_width(active_models: i32) -> i32 {
+    if active_models > 1 {
+        32
+    } else {
+        LABEL_WIDTH
+    }
 }
 
 pub(crate) fn model_usage_width(segment_count: i32, compact_mode: bool) -> i32 {

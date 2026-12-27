@@ -225,6 +225,22 @@ pub fn update_via_winget(language: LanguageId) -> &'static str {
     language.update_via_winget_label()
 }
 
+pub fn model_display(language: LanguageId) -> &'static str {
+    match language {
+        LanguageId::SimplifiedChinese => simplified_chinese::MODEL_DISPLAY,
+        LanguageId::TraditionalChinese => traditional_chinese::MODEL_DISPLAY,
+        _ => english::MODEL_DISPLAY,
+    }
+}
+
+pub fn gemini_auth_error(language: LanguageId) -> (&'static str, &'static str) {
+    match language {
+        LanguageId::SimplifiedChinese => simplified_chinese::GEMINI_AUTH_ERROR,
+        LanguageId::TraditionalChinese => traditional_chinese::GEMINI_AUTH_ERROR,
+        _ => english::GEMINI_AUTH_ERROR,
+    }
+}
+
 fn preferred_ui_languages() -> Vec<String> {
     unsafe {
         let mut num_languages = 0u32;

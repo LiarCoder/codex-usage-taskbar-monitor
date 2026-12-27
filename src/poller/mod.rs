@@ -7,10 +7,27 @@ use crate::core::diagnose;
 mod api;
 mod credentials;
 mod format;
+mod gemini;
 
 pub use self::api::{is_past_reset, poll, PollError};
 pub use self::credentials::credential_watch_snapshot;
 pub use self::format::{format_line, time_until_display_change};
+
+pub fn poll_provider(
+    provider: crate::core::models::Provider,
+) -> Result<crate::core::models::UsageData, PollError> {
+    match provider {
+        crate::core::models::Provider::Codex => poll(),
+        crate::core::models::Provider::Gemini => gemini::poll(),
+    }
+}
+
+pub fn provider_credential_snapshot(provider: crate::core::models::Provider) -> String {
+    match provider {
+        crate::core::models::Provider::Codex => credential_watch_snapshot(),
+        crate::core::models::Provider::Gemini => gemini::credential_snapshot(),
+    }
+}
 
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 

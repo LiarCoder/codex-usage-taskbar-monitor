@@ -615,20 +615,12 @@ mod tests {
             language_override: Some(language),
             language,
             install_channel: InstallChannel::Portable,
-            session_percent: 0.0,
-            session_text: String::new(),
-            session_available: false,
-            weekly_percent: 0.0,
-            weekly_text: String::new(),
-            weekly_available: false,
+            show_codex: true,
+            show_gemini: false,
+            codex: ProviderState::default(),
+            gemini: ProviderState::default(),
             usage_display: UsageDisplayMode::Used,
-            data: None,
             poll_interval_ms: POLL_15_MIN,
-            retry_count: 0,
-            force_notify_auth_error: false,
-            auth_error_paused_polling: false,
-            auth_watch_snapshot: String::new(),
-            last_poll_ok: false,
             update_status: UpdateStatus::Idle,
             last_update_check_unix: None,
             taskbar_index: 0,
@@ -694,8 +686,7 @@ mod tests {
             crate::radar::RadarCache::default(),
         );
         app_state.codex_radar_enabled = false;
-        app_state.last_poll_ok = true;
-        app_state.data = Some(crate::core::models::UsageData {
+        app_state.codex.data = Some(crate::core::models::UsageData {
             session: Some(crate::core::models::UsageSection {
                 percentage: 42.0,
                 resets_at: Some(std::time::UNIX_EPOCH + Duration::from_secs(1_785_900_000)),

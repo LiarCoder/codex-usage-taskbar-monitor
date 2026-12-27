@@ -2,6 +2,30 @@ use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Provider {
+    Codex,
+    Gemini,
+}
+
+impl Provider {
+    pub const ALL: [Self; 2] = [Self::Codex, Self::Gemini];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Codex => "ChatGPT",
+            Self::Gemini => "Google Gemini",
+        }
+    }
+
+    pub fn short_name(self) -> &'static str {
+        match self {
+            Self::Codex => "C",
+            Self::Gemini => "G",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum UsageDisplayMode {

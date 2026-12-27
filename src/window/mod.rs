@@ -16,7 +16,7 @@ use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::core::diagnose;
-use crate::core::models::UsageDisplayMode;
+use crate::core::models::{Provider, UsageDisplayMode};
 use crate::localization::{self, LanguageId, Strings};
 use crate::platform::native::{
     self, TIMER_COUNTDOWN, TIMER_POLL, TIMER_RADAR, TIMER_RADAR_TOOLTIP, TIMER_RESET_POLL,

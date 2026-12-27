@@ -3,17 +3,22 @@
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{COLORREF, HWND, POINT, RECT, SIZE};
 use windows::Win32::Graphics::Gdi::*;
-use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, UpdateLayeredWindow, ULW_ALPHA};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetClientRect, SetWindowPos, UpdateLayeredWindow, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER,
+    ULW_ALPHA,
+};
 
+use crate::core::models::Provider;
 use crate::localization::Strings;
 use crate::platform::native::{self, Color};
 
 use super::layout::{
-    refresh_dpi, sc, total_widget_width, BAR_RIGHT_MARGIN, CORNER_RADIUS, DIVIDER_RIGHT_MARGIN,
-    LABEL_RIGHT_MARGIN, LABEL_WIDTH, LEFT_DIVIDER_W, RIGHT_MARGIN, ROW_GAP, ROW_VERTICAL_MARGIN,
-    SEGMENT_COUNT, SEGMENT_GAP, SEGMENT_H, SEGMENT_W, TEXT_WIDTH, WIDGET_HEIGHT,
+    model_usage_width, provider_label_width, refresh_dpi, sc, total_widget_width, BAR_RIGHT_MARGIN,
+    CORNER_RADIUS, DIVIDER_RIGHT_MARGIN, LABEL_RIGHT_MARGIN, LEFT_DIVIDER_W, MODEL_RIGHT_MARGIN,
+    ROW_GAP, ROW_VERTICAL_MARGIN, SEGMENT_COUNT, SEGMENT_GAP, SEGMENT_H, SEGMENT_W, TEXT_WIDTH,
+    WIDGET_HEIGHT,
 };
-use super::state::lock_state;
+use super::state::{lock_state, AppState};
 
 /// Bundles the immutable drawing parameters shared across the
 /// GDI rendering helpers so each function stays under clippy's
@@ -25,6 +30,53 @@ pub(crate) struct RenderContext {
     pub(crate) accent: Color,
     pub(crate) track: Color,
     pub(crate) compact_mode: bool,
+    pub(crate) label_width: i32,
+}
+
+pub(crate) struct UsageColumn {
+    provider: Provider,
+    session_percent: f64,
+    weekly_percent: f64,
+    session_text: String,
+    weekly_text: String,
+    show_session: bool,
+    show_weekly: bool,
+}
+
+fn usage_columns(state: &AppState) -> Vec<UsageColumn> {
+    state
+        .selected_providers()
+        .map(|provider| {
+            let usage = state.provider(provider);
+            let data = usage
+                .error
+                .is_none()
+                .then_some(usage.data.as_ref())
+                .flatten();
+            let session = data.and_then(|data| data.session.as_ref());
+            let weekly = data.and_then(|data| data.weekly.as_ref());
+            let pending = usage.error.is_some() || usage.data.is_none();
+            UsageColumn {
+                provider,
+                session_percent: state
+                    .display_percentage(session.map_or(0.0, |s| s.percentage), session.is_some()),
+                weekly_percent: state
+                    .display_percentage(weekly.map_or(0.0, |s| s.percentage), weekly.is_some()),
+                session_text: if usage.session_text.is_empty() {
+                    "--".to_string()
+                } else {
+                    usage.session_text.clone()
+                },
+                weekly_text: if usage.weekly_text.is_empty() {
+                    "--".to_string()
+                } else {
+                    usage.weekly_text.clone()
+                },
+                show_session: state.show_5hour_window && (pending || session.is_some()),
+                show_weekly: state.show_7day_window && (pending || weekly.is_some()),
+            }
+        })
+        .collect()
 }
 
 pub(crate) fn accent_color(is_dark: bool) -> Color {
@@ -36,19 +88,13 @@ pub(crate) fn accent_color(is_dark: bool) -> Color {
 }
 
 /// Paint all widget content onto a DC with a given background color.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn paint_content(
     ctx: &RenderContext,
     width: i32,
     height: i32,
     bg: &Color,
     strings: Strings,
-    session_pct: f64,
-    session_text: &str,
-    weekly_pct: f64,
-    weekly_text: &str,
-    show_session: bool,
-    show_weekly: bool,
+    columns: &[UsageColumn],
 ) {
     unsafe {
         let client_rect = RECT {
@@ -125,42 +171,61 @@ pub(crate) fn paint_content(
         );
         let old_font = SelectObject(ctx.hdc, font);
 
-        match (show_session, show_weekly) {
-            (true, true) => {
-                draw_row(
+        let column_width = sc(ctx.label_width)
+            + sc(LABEL_RIGHT_MARGIN)
+            + model_usage_width(SEGMENT_COUNT, ctx.compact_mode);
+        for (index, column) in columns.iter().enumerate() {
+            let x = content_x + index as i32 * (column_width + sc(MODEL_RIGHT_MARGIN));
+            let label = |window: &str| {
+                if columns.len() > 1 {
+                    format!("{} {window}", column.provider.short_name())
+                } else {
+                    window.to_string()
+                }
+            };
+            match (column.show_session, column.show_weekly) {
+                (true, true) => {
+                    draw_row(
+                        ctx,
+                        x,
+                        row1_y,
+                        &label(strings.session_window),
+                        column.session_percent,
+                        &column.session_text,
+                    );
+                    draw_row(
+                        ctx,
+                        x,
+                        row2_y,
+                        &label(strings.weekly_window),
+                        column.weekly_percent,
+                        &column.weekly_text,
+                    );
+                }
+                (true, false) => draw_row(
                     ctx,
-                    content_x,
-                    row1_y,
-                    strings.session_window,
-                    session_pct,
-                    session_text,
-                );
-                draw_row(
+                    x,
+                    (height - sc(SEGMENT_H)) / 2,
+                    &label(strings.session_window),
+                    column.session_percent,
+                    &column.session_text,
+                ),
+                (false, true) => draw_row(
                     ctx,
-                    content_x,
-                    row2_y,
-                    strings.weekly_window,
-                    weekly_pct,
-                    weekly_text,
-                );
+                    x,
+                    (height - sc(SEGMENT_H)) / 2,
+                    &label(strings.weekly_window),
+                    column.weekly_percent,
+                    &column.weekly_text,
+                ),
+                (false, false) => draw_centered_text(
+                    ctx,
+                    x,
+                    column_width,
+                    height,
+                    &format!("{}: {}", column.provider.name(), strings.no_data),
+                ),
             }
-            (true, false) => draw_row(
-                ctx,
-                content_x,
-                (height - sc(SEGMENT_H)) / 2,
-                strings.session_window,
-                session_pct,
-                session_text,
-            ),
-            (false, true) => draw_row(
-                ctx,
-                content_x,
-                (height - sc(SEGMENT_H)) / 2,
-                strings.weekly_window,
-                weekly_pct,
-                weekly_text,
-            ),
-            (false, false) => draw_centered_text(ctx, width, height, strings.no_data),
         }
 
         SelectObject(ctx.hdc, old_font);
@@ -168,13 +233,13 @@ pub(crate) fn paint_content(
     }
 }
 
-pub(crate) fn draw_centered_text(ctx: &RenderContext, width: i32, height: i32, text: &str) {
+pub(crate) fn draw_centered_text(ctx: &RenderContext, x: i32, width: i32, height: i32, text: &str) {
     unsafe {
         let mut text_wide: Vec<u16> = text.encode_utf16().collect();
         let mut rect = RECT {
-            left: sc(LEFT_DIVIDER_W) + sc(DIVIDER_RIGHT_MARGIN),
+            left: x,
             top: 0,
-            right: width - sc(RIGHT_MARGIN),
+            right: x + width,
             bottom: height,
         };
         let _ = DrawTextW(
@@ -196,7 +261,6 @@ pub(crate) fn draw_row(
 ) {
     let seg_h = sc(SEGMENT_H);
     let segment_count = SEGMENT_COUNT;
-    // codex-only: always use the generic text color
     let value_color = ctx.text_color;
 
     unsafe {
@@ -205,7 +269,7 @@ pub(crate) fn draw_row(
         let mut label_rect = RECT {
             left: x,
             top: y,
-            right: x + sc(LABEL_WIDTH),
+            right: x + sc(ctx.label_width),
             bottom: y + seg_h,
         };
         let _ = DrawTextW(
@@ -215,7 +279,7 @@ pub(crate) fn draw_row(
             DT_LEFT | DT_VCENTER | DT_SINGLELINE,
         );
 
-        let model_x = x + sc(LABEL_WIDTH) + sc(LABEL_RIGHT_MARGIN);
+        let model_x = x + sc(ctx.label_width) + sc(LABEL_RIGHT_MARGIN);
         draw_usage_bar(
             ctx,
             model_x,
@@ -337,19 +401,7 @@ pub(crate) fn draw_rounded_rect(hdc: HDC, rect: &RECT, color: &Color, radius: i3
 /// ClearType sub-pixel font rendering can be used for crisp, OS-native text.
 pub(super) fn render_layered() {
     refresh_dpi();
-    let (
-        hwnd_val,
-        is_dark,
-        embedded,
-        strings,
-        codex_session_pct,
-        codex_session_text,
-        codex_weekly_pct,
-        codex_weekly_text,
-        show_session,
-        show_weekly,
-        compact_mode,
-    ) = {
+    let (hwnd_val, is_dark, embedded, strings, columns, compact_mode) = {
         let state = lock_state();
         match state.as_ref() {
             Some(s) => (
@@ -357,12 +409,7 @@ pub(super) fn render_layered() {
                 s.is_dark,
                 s.embedded,
                 s.language.strings(),
-                s.display_percentage(s.session_percent, s.session_available),
-                s.session_text.clone(),
-                s.display_percentage(s.weekly_percent, s.weekly_available),
-                s.weekly_text.clone(),
-                s.show_5hour_window && s.session_available,
-                s.show_7day_window && s.weekly_available,
+                usage_columns(s),
                 s.compact_mode,
             ),
             None => return,
@@ -370,17 +417,30 @@ pub(super) fn render_layered() {
     };
 
     let hwnd = hwnd_val.to_hwnd();
+    let width = total_widget_width();
+    let height = sc(WIDGET_HEIGHT);
 
     // For non-embedded fallback, just invalidate and let WM_PAINT handle it
     if !embedded {
         unsafe {
+            let mut rect = RECT::default();
+            if GetClientRect(hwnd, &mut rect).is_ok()
+                && (rect.right - rect.left != width || rect.bottom - rect.top != height)
+            {
+                let _ = SetWindowPos(
+                    hwnd,
+                    None,
+                    0,
+                    0,
+                    width,
+                    height,
+                    SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
             let _ = InvalidateRect(hwnd, None, false);
         }
         return;
     }
-
-    let width = total_widget_width();
-    let height = sc(WIDGET_HEIGHT);
 
     let codex_accent = accent_color(is_dark);
     let track = if is_dark {
@@ -439,20 +499,9 @@ pub(super) fn render_layered() {
             accent: codex_accent,
             track,
             compact_mode,
+            label_width: provider_label_width(columns.len() as i32),
         };
-        paint_content(
-            &ctx,
-            width,
-            height,
-            &bg_color,
-            strings,
-            codex_session_pct,
-            &codex_session_text,
-            codex_weekly_pct,
-            &codex_weekly_text,
-            show_session,
-            show_weekly,
-        );
+        paint_content(&ctx, width, height, &bg_color, strings, &columns);
 
         // Background pixels → alpha 1 (nearly invisible but still hittable for right-click).
         // Content pixels → fully opaque (preserves ClearType sub-pixel rendering).
@@ -502,28 +551,13 @@ pub(super) fn render_layered() {
 
 /// Paint for non-embedded fallback (normal WM_PAINT path)
 pub(super) fn paint(hdc: HDC, hwnd: HWND) {
-    let (
-        is_dark,
-        strings,
-        codex_session_pct,
-        codex_session_text,
-        codex_weekly_pct,
-        codex_weekly_text,
-        show_session,
-        show_weekly,
-        compact_mode,
-    ) = {
+    let (is_dark, strings, columns, compact_mode) = {
         let state = lock_state();
         match state.as_ref() {
             Some(s) => (
                 s.is_dark,
                 s.language.strings(),
-                s.display_percentage(s.session_percent, s.session_available),
-                s.session_text.clone(),
-                s.display_percentage(s.weekly_percent, s.weekly_available),
-                s.weekly_text.clone(),
-                s.show_5hour_window && s.session_available,
-                s.show_7day_window && s.weekly_available,
+                usage_columns(s),
                 s.compact_mode,
             ),
             None => return,
@@ -568,20 +602,9 @@ pub(super) fn paint(hdc: HDC, hwnd: HWND) {
             accent: codex_accent,
             track,
             compact_mode,
+            label_width: provider_label_width(columns.len() as i32),
         };
-        paint_content(
-            &ctx,
-            width,
-            height,
-            &bg_color,
-            strings,
-            codex_session_pct,
-            &codex_session_text,
-            codex_weekly_pct,
-            &codex_weekly_text,
-            show_session,
-            show_weekly,
-        );
+        paint_content(&ctx, width, height, &bg_color, strings, &columns);
 
         let _ = BitBlt(hdc, 0, 0, width, height, mem_dc, 0, 0, SRCCOPY);
 
