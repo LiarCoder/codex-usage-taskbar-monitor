@@ -8,7 +8,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     ULW_ALPHA,
 };
 
-use crate::core::models::Provider;
+use crate::core::models::UsagePool;
 use crate::localization::Strings;
 use crate::platform::native::{self, Color};
 
@@ -34,7 +34,7 @@ pub(crate) struct RenderContext {
 }
 
 pub(crate) struct UsageColumn {
-    provider: Provider,
+    pool: UsagePool,
     session_percent: f64,
     weekly_percent: f64,
     session_text: String,
@@ -45,32 +45,33 @@ pub(crate) struct UsageColumn {
 
 fn usage_columns(state: &AppState) -> Vec<UsageColumn> {
     state
-        .selected_providers()
-        .map(|provider| {
-            let usage = state.provider(provider);
+        .selected_pools()
+        .map(|pool| {
+            let usage = state.provider(pool.provider());
             let data = usage
                 .error
                 .is_none()
-                .then_some(usage.data.as_ref())
+                .then_some(state.pool_data(pool))
                 .flatten();
             let session = data.and_then(|data| data.session.as_ref());
             let weekly = data.and_then(|data| data.weekly.as_ref());
             let pending = usage.error.is_some() || usage.data.is_none();
+            let (session_text, weekly_text) = state.pool_texts(pool);
             UsageColumn {
-                provider,
+                pool,
                 session_percent: state
                     .display_percentage(session.map_or(0.0, |s| s.percentage), session.is_some()),
                 weekly_percent: state
                     .display_percentage(weekly.map_or(0.0, |s| s.percentage), weekly.is_some()),
-                session_text: if usage.session_text.is_empty() {
+                session_text: if session_text.is_empty() {
                     "--".to_string()
                 } else {
-                    usage.session_text.clone()
+                    session_text.to_string()
                 },
-                weekly_text: if usage.weekly_text.is_empty() {
+                weekly_text: if weekly_text.is_empty() {
                     "--".to_string()
                 } else {
-                    usage.weekly_text.clone()
+                    weekly_text.to_string()
                 },
                 show_session: state.show_5hour_window && (pending || session.is_some()),
                 show_weekly: state.show_7day_window && (pending || weekly.is_some()),
@@ -178,7 +179,7 @@ pub(crate) fn paint_content(
             let x = content_x + index as i32 * (column_width + sc(MODEL_RIGHT_MARGIN));
             let label = |window: &str| {
                 if columns.len() > 1 {
-                    format!("{} {window}", column.provider.short_name())
+                    format!("{} {window}", column.pool.short_name())
                 } else {
                     window.to_string()
                 }
@@ -223,7 +224,7 @@ pub(crate) fn paint_content(
                     x,
                     column_width,
                     height,
-                    &format!("{}: {}", column.provider.name(), strings.no_data),
+                    &format!("{}: {}", column.pool.short_name(), strings.no_data),
                 ),
             }
         }

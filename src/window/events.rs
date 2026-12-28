@@ -361,26 +361,29 @@ unsafe fn handle_command(hwnd: HWND, wparam: WPARAM) -> LRESULT {
             do_poll(SendHwnd::from_hwnd(hwnd));
             schedule_poll_timer(hwnd);
         }
-        IDM_SHOW_CODEX | IDM_SHOW_GEMINI => {
+        IDM_SHOW_CODEX | IDM_SHOW_GEMINI | IDM_SHOW_GEMINI_THIRD_PARTY => {
             {
                 let mut state = lock_state();
                 let Some(s) = state.as_mut() else {
                     return LRESULT(0);
                 };
-                let provider = if id == IDM_SHOW_CODEX {
-                    Provider::Codex
-                } else {
-                    Provider::Gemini
+                let pool = match id {
+                    IDM_SHOW_CODEX => UsagePool::Codex,
+                    IDM_SHOW_GEMINI => UsagePool::Gemini,
+                    _ => UsagePool::GeminiThirdParty,
                 };
-                if s.provider_enabled(provider) && s.selected_providers().count() == 1 {
+                if s.pool_enabled(pool) && s.selected_pools().count() == 1 {
                     return LRESULT(0);
                 }
-                match provider {
-                    Provider::Codex => s.show_codex = !s.show_codex,
-                    Provider::Gemini => s.show_gemini = !s.show_gemini,
+                match pool {
+                    UsagePool::Codex => s.show_codex = !s.show_codex,
+                    UsagePool::Gemini => s.show_gemini = !s.show_gemini,
+                    UsagePool::GeminiThirdParty => {
+                        s.show_gemini_third_party = !s.show_gemini_third_party
+                    }
                 }
-                if s.provider_enabled(provider) {
-                    let usage = s.provider_mut(provider);
+                if s.pool_enabled(pool) {
+                    let usage = s.provider_mut(pool.provider());
                     usage.next_poll_at = None;
                     usage.auth_watch_snapshot = None;
                 }

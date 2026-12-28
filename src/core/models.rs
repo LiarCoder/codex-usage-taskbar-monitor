@@ -17,11 +17,37 @@ impl Provider {
             Self::Gemini => "Google Gemini",
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UsagePool {
+    Codex,
+    Gemini,
+    GeminiThirdParty,
+}
+
+impl UsagePool {
+    pub const ALL: [Self; 3] = [Self::Codex, Self::Gemini, Self::GeminiThirdParty];
+
+    pub fn provider(self) -> Provider {
+        match self {
+            Self::Codex => Provider::Codex,
+            Self::Gemini | Self::GeminiThirdParty => Provider::Gemini,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::GeminiThirdParty => "Gemini Claude/GPT",
+            _ => self.provider().name(),
+        }
+    }
 
     pub fn short_name(self) -> &'static str {
         match self {
             Self::Codex => "C",
             Self::Gemini => "G",
+            Self::GeminiThirdParty => "T",
         }
     }
 }
@@ -54,6 +80,7 @@ pub struct UsageSection {
 pub struct UsageData {
     pub session: Option<UsageSection>,
     pub weekly: Option<UsageSection>,
+    pub third_party: Option<Box<UsageData>>,
 }
 
 #[cfg(test)]

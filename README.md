@@ -12,7 +12,7 @@
 ## 主要功能
 
 - 在任务栏中显示 Codex 5 小时和 7 天用量窗口；5 小时窗口已弃用，可能不会由 Codex 返回
-- 可在“设置 > 模型显示”中多选 ChatGPT（Codex）和 Google Gemini（Antigravity），同时启用时左右并排显示；默认仅启用 ChatGPT
+- 可在“设置 > 模型显示”中选择 ChatGPT（Codex），以及 Google Gemini（Antigravity）下独立的 Gemini 和 Claude/GPT 额度池；已选额度池左右并排显示，默认仅启用 ChatGPT
 - 支持“已使用”和“剩余”两种显示方式，以及节省空间的紧凑模式
 - 可拖动定位、切换任务栏、通过托盘图标显隐，并自动适配系统主题和 DPI
 - 支持刷新频率、开机启动、多语言、窗口选择和应用更新等设置

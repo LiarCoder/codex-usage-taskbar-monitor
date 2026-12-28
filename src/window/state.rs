@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::HWINEVENTHOOK;
 
-use crate::core::models::{Provider, UsageData, UsageDisplayMode};
+use crate::core::models::{Provider, UsageData, UsageDisplayMode, UsagePool};
 use crate::localization::LanguageId;
 use crate::poller::PollError;
 use crate::radar::RadarCache;
@@ -42,6 +42,7 @@ pub(super) struct AppState {
 
     pub(super) show_codex: bool,
     pub(super) show_gemini: bool,
+    pub(super) show_gemini_third_party: bool,
     pub(super) codex: ProviderState,
     pub(super) gemini: ProviderState,
     pub(super) usage_display: UsageDisplayMode,
@@ -136,7 +137,7 @@ impl AppState {
     pub(super) fn provider_enabled(&self, provider: Provider) -> bool {
         match provider {
             Provider::Codex => self.show_codex,
-            Provider::Gemini => self.show_gemini,
+            Provider::Gemini => self.show_gemini || self.show_gemini_third_party,
         }
     }
 
@@ -144,6 +145,39 @@ impl AppState {
         Provider::ALL
             .into_iter()
             .filter(|provider| self.provider_enabled(*provider))
+    }
+
+    pub(super) fn pool_enabled(&self, pool: UsagePool) -> bool {
+        match pool {
+            UsagePool::Codex => self.show_codex,
+            UsagePool::Gemini => self.show_gemini,
+            UsagePool::GeminiThirdParty => self.show_gemini_third_party,
+        }
+    }
+
+    pub(super) fn selected_pools(&self) -> impl Iterator<Item = UsagePool> + '_ {
+        UsagePool::ALL
+            .into_iter()
+            .filter(|pool| self.pool_enabled(*pool))
+    }
+
+    pub(super) fn pool_data(&self, pool: UsagePool) -> Option<&UsageData> {
+        let data = self.provider(pool.provider()).data.as_ref()?;
+        match pool {
+            UsagePool::GeminiThirdParty => data.third_party.as_deref(),
+            _ => Some(data),
+        }
+    }
+
+    pub(super) fn pool_texts(&self, pool: UsagePool) -> (&str, &str) {
+        let usage = self.provider(pool.provider());
+        match pool {
+            UsagePool::GeminiThirdParty => (
+                &usage.third_party_session_text,
+                &usage.third_party_weekly_text,
+            ),
+            _ => (&usage.session_text, &usage.weekly_text),
+        }
     }
 
     pub(super) fn display_percentage(&self, used_percentage: f64, available: bool) -> f64 {
@@ -157,6 +191,8 @@ pub(super) struct ProviderState {
     pub(super) error: Option<PollError>,
     pub(super) session_text: String,
     pub(super) weekly_text: String,
+    pub(super) third_party_session_text: String,
+    pub(super) third_party_weekly_text: String,
     pub(super) retry_count: u32,
     pub(super) force_notify_auth_error: bool,
     pub(super) auth_watch_snapshot: Option<String>,

@@ -617,6 +617,7 @@ mod tests {
             install_channel: InstallChannel::Portable,
             show_codex: true,
             show_gemini: false,
+            show_gemini_third_party: false,
             codex: ProviderState::default(),
             gemini: ProviderState::default(),
             usage_display: UsageDisplayMode::Used,

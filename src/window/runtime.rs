@@ -90,7 +90,9 @@ pub(super) fn run() {
 
         // Create as layered popup (will be reparented into taskbar)
         let title = native::wide_str(language.strings().window_title);
-        let initial_model_count = i32::from(settings.show_codex) + i32::from(settings.show_gemini);
+        let initial_model_count = i32::from(settings.show_codex)
+            + i32::from(settings.show_gemini)
+            + i32::from(settings.show_gemini_third_party);
         let hwnd = CreateWindowExW(
             WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE,
             PCWSTR::from_raw(class_name.as_ptr()),
@@ -143,6 +145,7 @@ pub(super) fn run() {
                 install_channel,
                 show_codex: settings.show_codex,
                 show_gemini: settings.show_gemini,
+                show_gemini_third_party: settings.show_gemini_third_party,
                 codex: ProviderState::default(),
                 gemini: ProviderState::default(),
                 usage_display: settings.usage_display,

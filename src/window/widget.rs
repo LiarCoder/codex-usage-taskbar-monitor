@@ -20,6 +20,7 @@ pub(super) fn save_state_settings() {
             usage_display: s.usage_display,
             show_codex: s.show_codex,
             show_gemini: s.show_gemini,
+            show_gemini_third_party: s.show_gemini_third_party,
             show_5hour_window: s.show_5hour_window,
             show_7day_window: s.show_7day_window,
             codex_radar_enabled: s.codex_radar_enabled,
@@ -32,13 +33,13 @@ fn tray_icon_data_from_state() -> Option<tray::TrayIconData> {
     let state = lock_state();
     let s = state.as_ref()?;
     let strings = s.language.strings();
-    let selected: Vec<_> = s.selected_providers().collect();
+    let selected: Vec<_> = s.selected_pools().collect();
     let primary = *selected.first()?;
-    let usage = s.provider(primary);
+    let usage = s.provider(primary.provider());
     let data = usage
         .error
         .is_none()
-        .then_some(usage.data.as_ref())
+        .then_some(s.pool_data(primary))
         .flatten();
     let section = data.and_then(|data| {
         match preferred_tray_window(
@@ -54,35 +55,41 @@ fn tray_icon_data_from_state() -> Option<tray::TrayIconData> {
     });
     let tooltip = selected
         .iter()
-        .map(|provider| {
-            let usage = s.provider(*provider);
+        .map(|pool| {
+            let usage = s.provider(pool.provider());
+            if usage.refreshing {
+                return format!("{}: ...", pool.name());
+            }
+            let (session_text, weekly_text) = s.pool_texts(*pool);
             if let Some(error) = usage.error {
                 let message = if error == poller::PollError::RequestFailed {
                     "..."
                 } else {
                     "!"
                 };
-                return format!("{}: {message}", provider.name());
+                return format!("{}: {message}", pool.name());
             }
             let mut windows = Vec::new();
-            if let Some(data) = usage.data.as_ref() {
+            if let Some(data) = s.pool_data(*pool) {
                 for (shown, label, text, section) in [
                     (
                         s.show_5hour_window,
                         "5h",
-                        &usage.session_text,
+                        session_text,
                         data.session.as_ref(),
                     ),
-                    (
-                        s.show_7day_window,
-                        "7d",
-                        &usage.weekly_text,
-                        data.weekly.as_ref(),
-                    ),
+                    (s.show_7day_window, "7d", weekly_text, data.weekly.as_ref()),
                 ] {
                     if let Some(section) = section.filter(|_| shown) {
                         windows.push(if selected.len() > 1 {
-                            format!("{label}: {text}")
+                            if selected.len() > 2 {
+                                format!(
+                                    "{label}: {:.0}%",
+                                    s.usage_display.display_percentage(section.percentage)
+                                )
+                            } else {
+                                format!("{label}: {text}")
+                            }
                         } else {
                             format_usage_tooltip_line(label, text, section.resets_at)
                         });
@@ -95,12 +102,12 @@ fn tray_icon_data_from_state() -> Option<tray::TrayIconData> {
                 } else {
                     windows.join(" | ")
                 };
-                format!("{}: {text}", provider.name())
+                format!("{}: {text}", pool.name())
             } else {
-                let name = if *provider == Provider::Codex {
+                let name = if *pool == UsagePool::Codex {
                     strings.codex_model
                 } else {
-                    provider.name()
+                    pool.name()
                 };
                 format_tray_tooltip(name, strings.no_data, &windows)
             }

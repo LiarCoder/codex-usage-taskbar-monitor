@@ -186,8 +186,11 @@ pub(super) fn poll_past_resets(send_hwnd: SendHwnd) {
             if !s.provider_enabled(provider) {
                 continue;
             }
+            let past_reset = s.selected_pools().any(|pool| {
+                pool.provider() == provider && s.pool_data(pool).is_some_and(poller::is_past_reset)
+            });
             let usage = s.provider_mut(provider);
-            if usage.error.is_none() && usage.data.as_ref().is_some_and(poller::is_past_reset) {
+            if usage.error.is_none() && past_reset {
                 usage.next_poll_at = None;
             }
         }
@@ -200,14 +203,10 @@ pub(super) fn schedule_countdown_timer() {
     let Some(s) = state.as_ref() else { return };
     let hwnd = s.hwnd.to_hwnd();
     let data: Vec<_> = s
-        .selected_providers()
-        .filter_map(|provider| {
-            let usage = s.provider(provider);
-            usage
-                .error
-                .is_none()
-                .then_some(usage.data.as_ref())
-                .flatten()
+        .selected_pools()
+        .filter_map(|pool| {
+            let usage = s.provider(pool.provider());
+            usage.error.is_none().then_some(s.pool_data(pool)).flatten()
         })
         .collect();
     unsafe {
@@ -311,6 +310,8 @@ pub(super) fn refresh_usage_texts(state: &mut AppState) {
         if usage.refreshing {
             usage.session_text = "...".to_string();
             usage.weekly_text = "...".to_string();
+            usage.third_party_session_text = "...".to_string();
+            usage.third_party_weekly_text = "...".to_string();
             continue;
         }
         let placeholder = match usage.error {
@@ -318,6 +319,10 @@ pub(super) fn refresh_usage_texts(state: &mut AppState) {
             Some(_) => "!",
             None => "--",
         };
+        let third_party = usage
+            .data
+            .as_ref()
+            .and_then(|data| data.third_party.as_deref());
         for (text, section) in [
             (
                 &mut usage.session_text,
@@ -326,6 +331,14 @@ pub(super) fn refresh_usage_texts(state: &mut AppState) {
             (
                 &mut usage.weekly_text,
                 usage.data.as_ref().and_then(|data| data.weekly.as_ref()),
+            ),
+            (
+                &mut usage.third_party_session_text,
+                third_party.and_then(|data| data.session.as_ref()),
+            ),
+            (
+                &mut usage.third_party_weekly_text,
+                third_party.and_then(|data| data.weekly.as_ref()),
             ),
         ] {
             *text = if usage.error.is_none() {
