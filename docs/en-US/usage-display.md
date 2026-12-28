@@ -6,14 +6,14 @@ Codex Usage Monitor places quota percentages and reset countdowns from the selec
 
 ## Model selection
 
-**Settings > Model Display** appears above Usage Display and allows selecting ChatGPT, Google Gemini, or both. Only ChatGPT is enabled by default, and at least one service must remain selected.
+**Settings > Model Display** appears above Usage Display. Select ChatGPT, or independently select Gemini Models and Claude and GPT models in the Google Gemini submenu. Only ChatGPT is enabled by default, and at least one pool must remain selected. Existing Gemini selections are preserved on upgrade; the new Claude/GPT pool is disabled by default.
 
 - ChatGPT reports Codex quota, rather than ChatGPT web-chat usage
-- Google Gemini reports Antigravity's Gemini model-group quota, excluding Gemini web-chat usage, separately billed API usage, and Antigravity's Claude/GPT allowance
-- Both services appear side by side when enabled, with `C` identifying ChatGPT and `G` identifying Google Gemini
+- Google Gemini exposes Antigravity's independent Gemini and Claude/GPT model-group allowances; their percentages are never added or merged, and exclude Gemini web-chat usage and separately billed API usage
+- Selected pools appear side by side, with `C` identifying Codex, `G` identifying Gemini models, and `T` identifying Antigravity's Claude/GPT pool, for up to three columns
 - Used/Remaining mode, usage windows, Compact Mode, and refresh frequency apply to all selected services
 
-Services poll and retry independently, so an authentication failure does not pause the other service. Gemini can continue fetching quota and refreshing its access token after Antigravity closes. An expired login prompts you to sign in again.
+ChatGPT and Google Gemini poll and retry independently, so an authentication failure does not pause the other service. Google's two pools share one query and one sign-in state; missing quota remains unavailable. Gemini can continue fetching quota and refreshing its access token after Antigravity closes. An expired login prompts you to sign in again.
 
 ## Usage windows
 
@@ -45,4 +45,4 @@ Compact Mode hides the segmented percentage bar and keeps only the window, perce
 
 ## Tray display
 
-The tray icon represents ChatGPT when selected, or Gemini when Gemini alone is selected. Within that service, an enabled and available 5-hour window takes priority, otherwise the 7-day window is used. The tooltip includes every selected service; with both enabled, a compact format fits the Windows tooltip length limit.
+The tray icon prefers the first selected pool in this order: ChatGPT, Gemini models, Claude/GPT models. Within that pool, an enabled and available 5-hour window takes priority, otherwise the 7-day window is used. The tooltip includes every selected pool. With all three selected, it shows percentages only to fit the Windows tooltip length limit; reset countdowns remain visible in the taskbar columns.

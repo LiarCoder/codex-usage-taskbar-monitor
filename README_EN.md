@@ -12,7 +12,7 @@ A lightweight Windows usage monitor for the Codex CLI and Google Gemini. It keep
 ## Highlights
 
 - Shows the Codex 5-hour and 7-day usage windows in the taskbar; the deprecated 5-hour window might no longer be returned by Codex
-- Select ChatGPT (Codex) and Google Gemini (Antigravity) under **Settings > Model Display**; enabling both shows them side by side, with only ChatGPT enabled by default
+- Select ChatGPT (Codex) and the independent Gemini and Claude/GPT pools under Google Gemini (Antigravity) in **Settings > Model Display**; selected pools appear side by side, with only ChatGPT enabled by default
 - Supports Used and Remaining display modes, plus a space-saving Compact Mode
 - Supports drag positioning, moving between taskbars, tray-based visibility, system themes, and DPI scaling
 - Includes settings for refresh frequency, startup, language, usage windows, and application updates

@@ -6,14 +6,14 @@ Codex 用量监控把所选服务返回的限额百分比和重置倒计时显�
 
 ## 模型选择
 
-“设置 > 模型显示”位于“用量显示”上方，支持多选 ChatGPT 和 Google Gemini，默认仅选择 ChatGPT，至少保留一个选项。
+“设置 > 模型显示”位于“用量显示”上方，可选择 ChatGPT，并在 Google Gemini 子菜单中独立勾选“Gemini 模型”和“Claude / GPT 模型”。默认仅选择 ChatGPT，至少保留一个额度池。升级时保留原有 Gemini 模型勾选状态，新增 Claude/GPT 池默认关闭。
 
 - ChatGPT 显示 Codex 配额，不是 ChatGPT 网页聊天用量
-- Google Gemini 显示 Antigravity 的 Gemini 模型组配额，不包含 Gemini 网页聊天或单独计费的 API 用量，也不混入 Antigravity 的 Claude/GPT 配额
-- 同时启用时左右并排显示，`C` 和 `G` 分别标识 ChatGPT 与 Google Gemini
+- Google Gemini 的两个额度池分别显示 Antigravity 的 Gemini 模型组和 Claude/GPT 模型组配额，不能相加或合并为一个百分比；不包含 Gemini 网页聊天或单独计费的 API 用量
+- 已选额度池左右并排显示，`C`、`G`、`T` 分别标识 Codex、Gemini 模型和 Antigravity 的 Claude/GPT 模型池；最多显示三列
 - “已使用／剩余”、用量窗口、紧凑模式和刷新频率对所有已选服务统一生效
 
-两个服务独立轮询和重试，一个服务登录失效不会暂停另一个服务的更新。Gemini 支持在关闭 Antigravity 后继续获取配额和刷新访问令牌；登录失效时会提示重新登录。
+ChatGPT 与 Google Gemini 独立轮询和重试，一个服务登录失效不会暂停另一个服务的更新。Google Gemini 的两个额度池共享一次查询和同一登录状态，缺失配额会显示无数据。Gemini 支持在关闭 Antigravity 后继续获取配额和刷新访问令牌；登录失效时会提示重新登录。
 
 ## 用量窗口
 
@@ -45,4 +45,4 @@ Codex 用量监控把所选服务返回的限额百分比和重置倒计时显�
 
 ## 托盘显示
 
-启用 ChatGPT 时，托盘图标代表 ChatGPT；仅启用 Gemini 时代表 Gemini。在对应服务中，优先使用已启用且可用的 5 小时窗口，否则使用 7 天窗口。托盘提示包含所有已选服务的用量；同时显示两个服务时采用简短格式，以适应 Windows 托盘提示的长度限制。
+托盘图标按已选额度池依次优先代表 ChatGPT、Gemini 模型、Claude/GPT 模型。在对应池中，优先使用已启用且可用的 5 小时窗口，否则使用 7 天窗口。托盘提示包含所有已选池的用量；选择三个池时仅列百分比，以适应 Windows 托盘提示的长度限制，倒计时仍显示在任务栏各列中。
