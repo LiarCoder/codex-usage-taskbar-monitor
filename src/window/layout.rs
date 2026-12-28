@@ -42,10 +42,10 @@ pub(crate) const CORNER_RADIUS: i32 = 2;
 pub(crate) const LEFT_DIVIDER_W: i32 = 3;
 pub(crate) const DIVIDER_RIGHT_MARGIN: i32 = 10;
 pub(crate) const LABEL_WIDTH: i32 = 18;
-pub(crate) const LABEL_RIGHT_MARGIN: i32 = 10;
+pub(crate) const LABEL_RIGHT_MARGIN: i32 = 4;
 pub(crate) const BAR_RIGHT_MARGIN: i32 = 4;
-pub(crate) const TEXT_WIDTH: i32 = 80;
-pub(crate) const MODEL_RIGHT_MARGIN: i32 = 12;
+pub(crate) const TEXT_WIDTH: i32 = 84;
+pub(crate) const MODEL_RIGHT_MARGIN: i32 = 6;
 pub(crate) const RIGHT_MARGIN: i32 = 1;
 pub(crate) const WIDGET_HEIGHT: i32 = 46;
 pub(crate) const ROW_VERTICAL_MARGIN: i32 = 7;
@@ -94,7 +94,7 @@ pub(crate) fn total_widget_width() -> i32 {
 
 pub(crate) fn provider_label_width(active_models: i32) -> i32 {
     if active_models > 1 {
-        32
+        26
     } else {
         LABEL_WIDTH
     }
