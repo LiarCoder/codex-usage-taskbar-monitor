@@ -188,6 +188,7 @@ fn fetch(session: &Session) -> Result<UsageData, PollError> {
                 .as_array()
                 .ok_or(PollError::RequestFailed)?;
             let mut usage = UsageData::default();
+            let mut third_party = UsageData::default();
             for bucket in groups
                 .iter()
                 .filter_map(|g| g["buckets"].as_array())
@@ -203,7 +204,7 @@ fn fetch(session: &Session) -> Result<UsageData, PollError> {
                     },
                     None => continue,
                 };
-                // Exact pool IDs avoid mixing Claude/GPT or separate Gemini model allowances
+                // Keep the Gemini and Claude/GPT pools separate and use their explicit windows
                 match bucket["bucketId"].as_str() {
                     Some("gemini-5h") if bucket["window"].as_str() == Some("5h") => {
                         usage.session = Some(section)
@@ -211,8 +212,17 @@ fn fetch(session: &Session) -> Result<UsageData, PollError> {
                     Some("gemini-weekly") if bucket["window"].as_str() == Some("weekly") => {
                         usage.weekly = Some(section)
                     }
+                    Some("3p-5h") if bucket["window"].as_str() == Some("5h") => {
+                        third_party.session = Some(section)
+                    }
+                    Some("3p-weekly") if bucket["window"].as_str() == Some("weekly") => {
+                        third_party.weekly = Some(section)
+                    }
                     _ => {}
                 }
+            }
+            if third_party.session.is_some() || third_party.weekly.is_some() {
+                usage.third_party = Some(Box::new(third_party));
             }
             Ok(usage)
         })();

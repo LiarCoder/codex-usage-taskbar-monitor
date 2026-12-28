@@ -241,6 +241,14 @@ pub fn gemini_auth_error(language: LanguageId) -> (&'static str, &'static str) {
     }
 }
 
+pub fn gemini_model_pools(language: LanguageId) -> (&'static str, &'static str) {
+    match language {
+        LanguageId::SimplifiedChinese => simplified_chinese::GEMINI_MODEL_POOLS,
+        LanguageId::TraditionalChinese => traditional_chinese::GEMINI_MODEL_POOLS,
+        _ => english::GEMINI_MODEL_POOLS,
+    }
+}
+
 fn preferred_ui_languages() -> Vec<String> {
     unsafe {
         let mut num_languages = 0u32;

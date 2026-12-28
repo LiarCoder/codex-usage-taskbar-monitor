@@ -1,6 +1,7 @@
 use super::Strings;
 
 pub(super) const MODEL_DISPLAY: &str = "模型顯示";
+pub(super) const GEMINI_MODEL_POOLS: (&str, &str) = ("Gemini 模型", "Claude / GPT 模型");
 pub(super) const GEMINI_AUTH_ERROR: (&str, &str) = (
     "Google Gemini 身分驗證錯誤",
     "請在 Antigravity 中重新登入，然後重新整理小工具。",

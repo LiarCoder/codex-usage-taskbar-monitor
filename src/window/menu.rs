@@ -29,6 +29,7 @@ pub(crate) const IDM_SHOW_5HOUR_WINDOW: u16 = 33;
 pub(crate) const IDM_SHOW_7DAY_WINDOW: u16 = 34;
 pub(crate) const IDM_SHOW_CODEX: u16 = 35;
 pub(crate) const IDM_SHOW_GEMINI: u16 = 36;
+pub(crate) const IDM_SHOW_GEMINI_THIRD_PARTY: u16 = 37;
 pub(crate) const IDM_LANG_SYSTEM: u16 = 40;
 pub(crate) const IDM_LANG_ENGLISH: u16 = 41;
 pub(crate) const IDM_LANG_DUTCH: u16 = 42;
@@ -181,29 +182,66 @@ pub(super) fn show_context_menu(hwnd: HWND) {
 
         let freq_label = native::wide_str(strings.update_frequency);
 
-        let (show_codex, show_gemini) = {
+        let (show_codex, show_gemini, show_gemini_third_party) = {
             let state = lock_state();
             state
                 .as_ref()
-                .map(|s| (s.show_codex, s.show_gemini))
-                .unwrap_or((true, false))
+                .map(|s| (s.show_codex, s.show_gemini, s.show_gemini_third_party))
+                .unwrap_or((true, false, false))
         };
+        let selected_count =
+            u32::from(show_codex) + u32::from(show_gemini) + u32::from(show_gemini_third_party);
         let model_menu = CreatePopupMenu().unwrap();
-        for (id, name, checked, other_checked) in [
-            (IDM_SHOW_CODEX, "ChatGPT", show_codex, show_gemini),
-            (IDM_SHOW_GEMINI, "Google Gemini", show_gemini, show_codex),
+        let mut codex_flags = if show_codex {
+            MF_CHECKED
+        } else {
+            MENU_ITEM_FLAGS(0)
+        };
+        if show_codex && selected_count == 1 {
+            codex_flags |= MF_GRAYED;
+        }
+        let codex_label = native::wide_str("ChatGPT");
+        let _ = AppendMenuW(
+            model_menu,
+            codex_flags,
+            IDM_SHOW_CODEX as usize,
+            PCWSTR(codex_label.as_ptr()),
+        );
+
+        let gemini_menu = CreatePopupMenu().unwrap();
+        let (gemini_models_label, third_party_label) = localization::gemini_model_pools(language);
+        for (id, name, checked) in [
+            (IDM_SHOW_GEMINI, gemini_models_label, show_gemini),
+            (
+                IDM_SHOW_GEMINI_THIRD_PARTY,
+                third_party_label,
+                show_gemini_third_party,
+            ),
         ] {
             let mut flags = if checked {
                 MF_CHECKED
             } else {
                 MENU_ITEM_FLAGS(0)
             };
-            if checked && !other_checked {
+            if checked && selected_count == 1 {
                 flags |= MF_GRAYED;
             }
             let label = native::wide_str(name);
-            let _ = AppendMenuW(model_menu, flags, id as usize, PCWSTR(label.as_ptr()));
+            let _ = AppendMenuW(gemini_menu, flags, id as usize, PCWSTR(label.as_ptr()));
         }
+        let gemini_flags = MF_POPUP
+            | if show_gemini || show_gemini_third_party {
+                MF_CHECKED
+            } else {
+                MENU_ITEM_FLAGS(0)
+            };
+        let gemini_label = native::wide_str("Google Gemini");
+        let _ = AppendMenuW(
+            model_menu,
+            gemini_flags,
+            gemini_menu.0 as usize,
+            PCWSTR(gemini_label.as_ptr()),
+        );
         let model_label = native::wide_str(localization::model_display(language));
 
         // Usage display submenu

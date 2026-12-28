@@ -78,10 +78,7 @@ pub(crate) fn total_widget_width_for(active_models: i32, compact_mode: bool) -> 
 }
 
 pub(crate) fn total_widget_width_for_state(state: &AppState) -> i32 {
-    total_widget_width_for(
-        state.selected_providers().count() as i32,
-        state.compact_mode,
-    )
+    total_widget_width_for(state.selected_pools().count() as i32, state.compact_mode)
 }
 
 pub(crate) fn total_widget_width() -> i32 {
@@ -89,7 +86,7 @@ pub(crate) fn total_widget_width() -> i32 {
         let state = super::lock_state();
         state
             .as_ref()
-            .map(|s| (s.selected_providers().count() as i32, s.compact_mode))
+            .map(|s| (s.selected_pools().count() as i32, s.compact_mode))
             .unwrap_or((1, false))
     };
     total_widget_width_for(active_models, compact_mode)
